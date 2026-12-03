@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+bridge/wa-agent-bridge
+data/
+*.db
+*.db-wal
+*.db-shm
+qr.png
+qr.txt

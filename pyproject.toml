@@ -1,0 +1,20 @@
+[project]
+name = "wa-agent-bridge"
+version = "0.1.0"
+description = "WhatsApp self-chat bridge plus a gated reply brain"
+requires-python = ">=3.11"
+
+[project.scripts]
+wa-agent-bridge = "brain.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["brain/tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
