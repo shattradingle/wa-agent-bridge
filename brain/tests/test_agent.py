@@ -330,3 +330,23 @@ def test_http_inbound_cancel_stops_active_job(tmp_path: Path) -> None:
     finally:
         live.close()
         memory.close()
+
+
+def test_cancel_state_is_guarded_by_lock_and_skips_spawn(tmp_path: Path) -> None:
+    marker = tmp_path / "spawned.flag"
+    script = make_script(tmp_path, f'touch "{marker}"\necho "ran"\n')
+    sender = Sender()
+    memory, runner = make_runner(tmp_path, script, sender)
+    try:
+        with runner._lock:
+            runner._cancel_id = 7
+        assert runner._is_cancelled(7) is True
+        assert runner._is_cancelled(8) is False
+
+        # _start must observe the locked cancel state and avoid spawning.
+        from brain.agent import AgentJob
+
+        assert runner._start(AgentJob(7, "do work"), "prompt") is None
+        assert not marker.exists()
+    finally:
+        memory.close()

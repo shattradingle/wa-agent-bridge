@@ -211,8 +211,12 @@ class AgentRunner:
         finally:
             self._finish(job, started, raw, code, status)
 
+    def _is_cancelled(self, job_id: int) -> bool:
+        with self._lock:
+            return self._cancel_id == job_id
+
     def _finish(self, job: AgentJob, started: float, raw: str, code: int, status: str) -> None:
-        cancelled = self._cancel_id == job.id
+        cancelled = self._is_cancelled(job.id)
         if cancelled:
             status, code = "cancelled", -15
         reply = "stopped." if cancelled else extract_reply(raw)
@@ -255,14 +259,18 @@ class AgentRunner:
             first = min(self.ack_delay_s, self.timeout)
             stdout, _ = proc.communicate(timeout=first)
         except subprocess.TimeoutExpired:
-            if self._cancel_id != job.id:
+            if not self._is_cancelled(job.id):
                 self._notify("on it")
             remaining = max(0.0, deadline - time.monotonic())
             try:
                 stdout, _ = proc.communicate(timeout=remaining)
             except subprocess.TimeoutExpired:
                 _kill_group(proc, final=False)
-                stdout, _ = proc.communicate()
+                try:
+                    stdout, _ = proc.communicate(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    _kill_group(proc, final=True)
+                    stdout, _ = proc.communicate()
                 return stdout or "", -1, "timeout"
         code = proc.returncode if proc.returncode is not None else -1
         return stdout or "", code, "ok" if code == 0 else "failed"
@@ -270,6 +278,8 @@ class AgentRunner:
     def _start(self, job: AgentJob, prompt: str) -> subprocess.Popen | None:
         if not self.command:
             log.warning("agent spawn skipped: WA_BRAIN_AGENT_CMD is not configured")
+            return None
+        if self._is_cancelled(job.id):
             return None
         try:
             proc = subprocess.Popen(

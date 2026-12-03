@@ -279,3 +279,16 @@ def test_http_audio_path_temp_dir_itself_rejected(live: LiveBrain) -> None:
     status, data = live.post("/inbound", {"audio_path": str(live.config.audio_tmp_dir)})
     assert status == 400 and data["ok"] is False
     assert live.config.audio_tmp_dir.is_dir()
+
+
+def test_http_inbound_cancel_while_idle_returns_runner_reply(
+    live: LiveBrain, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Simulate an active job finishing between route classification and cancel():
+    # is_busy() reports True, then AgentRunner.cancel() sees no active job.
+    monkeypatch.setattr(live.app.runner, "is_busy", lambda: True)
+    status, data = live.post("/inbound", {"id": "c-idle", "text": "stop"})
+    assert status == 200
+    assert data["ok"] is True
+    assert data["reply"] == "nothing running."
+    assert live.memory.recent_messages(2)[-1].text == "nothing running."

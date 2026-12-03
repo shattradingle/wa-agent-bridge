@@ -137,9 +137,9 @@ class BrainApp:
         self.memory.add_message("user", text, req.timestamp, req.wa_id or None)
         route = classify_route(text, has_active_job=self.runner.is_busy())
         if route == "cancel":
-            self.runner.cancel()
-            self.memory.add_message("assistant", "stopped.")
-            return 200, {"ok": True, "reply": "stopped."}
+            reply = self.runner.cancel()
+            self.memory.add_message("assistant", reply)
+            return 200, {"ok": True, "reply": reply}
         resolved: int | None = None
         intent = approval_intent(text)
         if intent:
