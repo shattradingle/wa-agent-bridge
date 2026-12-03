@@ -60,6 +60,15 @@ func (a *App) OwnLID() types.JID {
 	return a.lid
 }
 
+func (a *App) targetJID() types.JID {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !a.me.IsEmpty() {
+		return a.me
+	}
+	return a.lid
+}
+
 func (a *App) ready() (connected, paired bool) {
 	connected = a.IsConnected != nil && a.IsConnected()
 	paired = a.IsPaired != nil && a.IsPaired()
@@ -93,7 +102,12 @@ func (a *App) handleEvent(evt *events.Message) {
 	if reply == "" {
 		return
 	}
-	if _, err := a.Sender.SendText(ctx, a.OwnJID(), reply); err != nil {
+	target := a.targetJID()
+	if target.IsEmpty() {
+		log.Printf("reply dropped: own JID/LID unavailable")
+		return
+	}
+	if _, err := a.Sender.SendText(ctx, target, reply); err != nil {
 		log.Printf("reply send failed: %v", err)
 	}
 }

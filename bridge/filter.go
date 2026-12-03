@@ -28,7 +28,8 @@ func rejectReason(evt *events.Message, ownJID, ownLID types.JID, start time.Time
 	}
 	// Friends, groups, broadcasts and status updates must never reach the brain.
 	chat := evt.Info.Chat.ToNonAD()
-	if chat != ownJID && (ownLID.IsEmpty() || chat != ownLID) {
+	matchesOwn := (!ownJID.IsEmpty() && chat == ownJID) || (!ownLID.IsEmpty() && chat == ownLID)
+	if chat.IsEmpty() || !matchesOwn {
 		return "foreign chat"
 	}
 	if evt.Info.IsGroup {
@@ -82,9 +83,9 @@ func quotedText(evt *events.Message) string {
 	if ext == nil {
 		return ""
 	}
-	quoted := bodyText(ext.GetContextInfo().GetQuotedMessage())
-	if len(quoted) > 300 {
-		quoted = quoted[:300]
+	quoted := strings.TrimSpace(bodyText(ext.GetContextInfo().GetQuotedMessage()))
+	if runes := []rune(quoted); len(runes) > 300 {
+		quoted = string(runes[:300])
 	}
 	return strings.TrimSpace(quoted)
 }

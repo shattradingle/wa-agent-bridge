@@ -88,3 +88,10 @@ func (s *SentIDs) Prune(before time.Time) error {
 	}
 	return nil
 }
+
+func (s *SentIDs) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
+}

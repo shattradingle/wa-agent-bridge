@@ -99,9 +99,10 @@ class BrainApp:
         )
 
     def _safe_audio_path(self, path: str) -> Path:
+        base = self.config.audio_tmp_dir.resolve()
         resolved = Path(path).resolve()
-        if not resolved.is_relative_to(self.config.audio_tmp_dir.resolve()):
-            raise ValueError("audio_path outside the bridge temp dir")
+        if resolved == base or not resolved.is_relative_to(base) or resolved.is_dir():
+            raise ValueError("audio_path must be a file inside the bridge temp dir")
         return resolved
 
     def _resolve_text(self, req: InboundRequest) -> str:

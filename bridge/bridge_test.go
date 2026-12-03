@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -31,19 +32,21 @@ func newEvent(chat types.JID, id, text string, ts time.Time) *events.Message {
 }
 
 type fakeSender struct {
-	mu    sync.Mutex
-	texts []string
-	id    string
-	err   error
+	mu      sync.Mutex
+	texts   []string
+	targets []types.JID
+	id      string
+	err     error
 }
 
-func (f *fakeSender) SendText(_ context.Context, _ types.JID, text string) (string, error) {
+func (f *fakeSender) SendText(_ context.Context, to types.JID, text string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return "", f.err
 	}
 	f.texts = append(f.texts, text)
+	f.targets = append(f.targets, to)
 	if f.id == "" {
 		return "fake-id", nil
 	}
@@ -340,5 +343,102 @@ func TestSendHandlerBridgeFailure(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("sender failure should be 502, got %d", resp.StatusCode)
+	}
+}
+
+func TestQuotedTextTruncatesUTF8Safely(t *testing.T) {
+	longEmoji := strings.Repeat("🚀", 310)
+	evt := &events.Message{
+		Message: &waE2E.Message{
+			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+				Text: proto.String("reply"),
+				ContextInfo: &waE2E.ContextInfo{
+					QuotedMessage: &waE2E.Message{Conversation: proto.String(longEmoji)},
+				},
+			},
+		},
+	}
+	got := quotedText(evt)
+	if !utf8.ValidString(got) {
+		t.Fatalf("quotedText split a multi-byte UTF-8 rune: %x", got)
+	}
+	if n := utf8.RuneCountInString(got); n != 300 {
+		t.Fatalf("quotedText rune count=%d want 300", n)
+	}
+}
+
+func TestShouldHandleRejectsEmptyChatWhenLIDOnly(t *testing.T) {
+	start := time.Now()
+	sent, _ := NewSentIDs(nil)
+	lid := types.NewJID("555", "lid").ToNonAD()
+	evt := newEvent(types.EmptyJID, "empty-chat", "hello", start)
+	if shouldHandle(evt, types.EmptyJID, lid, start, sent) {
+		t.Fatal("empty chat JID must never match an empty ownJID in LID-only mode")
+	}
+}
+
+func TestSendHandlerRejectsWhitespaceAndOversized(t *testing.T) {
+	app := newTestApp(t, "http://unused", &fakeSender{}, true)
+	srv := httptest.NewServer(app.Handler())
+	defer srv.Close()
+
+	resp, err := http.Post(srv.URL+"/send", "application/json", strings.NewReader(`{"text":"   \n\t  "}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("whitespace-only text should return 400, got %d", resp.StatusCode)
+	}
+
+	huge := `{"text":"` + strings.Repeat("a", maxBody+1024) + `"}`
+	resp2, err := http.Post(srv.URL+"/send", "application/json", strings.NewReader(huge))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body should return 413, got %d", resp2.StatusCode)
+	}
+}
+
+func TestHandleEventFallsBackToOwnLIDWhenOwnJIDEmpty(t *testing.T) {
+	brain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "reply": "lid ok"})
+	}))
+	defer brain.Close()
+
+	lid := types.NewJID("777", "lid").ToNonAD()
+	sender := &fakeSender{}
+	app := newTestApp(t, brain.URL, sender, true)
+	app.SetOwnJID(types.EmptyJID)
+	app.SetOwnLID(lid)
+
+	app.handleEvent(newEvent(lid, "lid-in-1", "ping", time.Now()))
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	if len(sender.targets) != 1 || sender.targets[0] != lid {
+		t.Fatalf("expected reply target %v, got %v", lid, sender.targets)
+	}
+}
+
+func TestSentIDsCloseReleasesSQLiteHandle(t *testing.T) {
+	db, err := openSentDB(t.TempDir() + "/close.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := NewSentIDs(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sent.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if err := sent.Add("after-close"); err == nil {
+		t.Fatal("expected error writing to closed SentIDs db")
+	}
+	mem, _ := NewSentIDs(nil)
+	if err := mem.Close(); err != nil {
+		t.Fatalf("Close on in-memory SentIDs failed: %v", err)
 	}
 }

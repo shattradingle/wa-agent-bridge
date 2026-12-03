@@ -46,6 +46,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("build app: %v", err)
 	}
+	defer func() { _ = app.Sent.Close() }()
 	cli.AddEventHandler(func(raw any) {
 		if evt, ok := raw.(*events.Message); ok {
 			go app.handleEvent(evt)
@@ -87,6 +88,7 @@ func buildApp(dataDir string, cli *whatsmeow.Client) (*App, error) {
 	}
 	sent, err := NewSentIDs(db)
 	if err != nil {
+		_ = db.Close()
 		return nil, err
 	}
 	return &App{

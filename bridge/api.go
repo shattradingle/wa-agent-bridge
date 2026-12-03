@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -58,7 +60,8 @@ type sendResponse struct {
 
 func (a *App) send(w http.ResponseWriter, r *http.Request) {
 	connected, paired := a.ready()
-	if !connected || !paired {
+	target := a.targetJID()
+	if !connected || !paired || target.IsEmpty() {
 		writeJSON(w, http.StatusServiceUnavailable, sendResponse{
 			OK: false, Error: "whatsapp not connected or paired",
 		})
@@ -66,16 +69,21 @@ func (a *App) send(w http.ResponseWriter, r *http.Request) {
 	}
 	var req sendRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, sendResponse{OK: false, Error: "body too large"})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, sendResponse{OK: false, Error: "invalid json"})
 		return
 	}
-	if req.Text == "" {
+	if strings.TrimSpace(req.Text) == "" {
 		writeJSON(w, http.StatusBadRequest, sendResponse{OK: false, Error: "text required"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	id, err := a.Sender.SendText(ctx, a.OwnJID(), req.Text)
+	id, err := a.Sender.SendText(ctx, target, req.Text)
 	if err != nil {
 		log.Printf("http send failed: %v", err)
 		writeJSON(w, http.StatusBadGateway, sendResponse{OK: false, Error: err.Error()})

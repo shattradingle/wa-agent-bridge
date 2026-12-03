@@ -272,3 +272,10 @@ def test_http_audio_path_outside_temp_dir_rejected(live: LiveBrain) -> None:
     status, data = live.post("/inbound", {"audio_path": str(outside)})
     assert status == 400 and data["ok"] is False
     assert outside.exists()
+
+
+def test_http_audio_path_temp_dir_itself_rejected(live: LiveBrain) -> None:
+    live.config.audio_tmp_dir.mkdir(parents=True, exist_ok=True)
+    status, data = live.post("/inbound", {"audio_path": str(live.config.audio_tmp_dir)})
+    assert status == 400 and data["ok"] is False
+    assert live.config.audio_tmp_dir.is_dir()
