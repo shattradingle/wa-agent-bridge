@@ -79,7 +79,12 @@ class BrainApp:
         return post_bridge(self.config.bridge_url, text, self.config.bridge_timeout_s)
 
     def _default_llm(self, text: str, context: PromptContext, allow_detail: bool) -> str:
-        return generate_reply(text, context, allow_detail=allow_detail)
+        return generate_reply(
+            text,
+            context,
+            allow_detail=allow_detail,
+            system_prompt=self.config.system_prompt or None,
+        )
 
     def _context(self, text: str, quoted: str = "") -> PromptContext:
         turns = tuple((m.role, m.text) for m in self.memory.recent_messages(12))
@@ -112,7 +117,7 @@ class BrainApp:
         try:
             transcript = self.transcriber(str(path))
         finally:
-            # The bridge hands us a file it no longer owns; never leave it behind.
+            # Remove the temporary audio file handed off by the bridge.
             path.unlink(missing_ok=True)
         if not transcript:
             raise STTError("voice note had no speech")
@@ -147,14 +152,6 @@ class BrainApp:
             if pending:
                 self.memory.update_pending_status(pending.id, intent)
                 resolved = pending.id
-                if intent == "approved" and pending.action_cmd:
-                    result = self.runner.submit(pending.action_cmd)
-                    return 200, {
-                        "ok": True,
-                        "reply": "",
-                        "async": True,
-                        "job_id": result.job_id,
-                    }
         if route == "agent":
             result = self.runner.submit(text, quoted=req.quoted)
             return 200, {

@@ -27,20 +27,18 @@ _HARNESS_PREFIXES = (
     "... [",
 )
 _SAFETY = (
-    "safety gates, non-negotiable: never spend money; never send messages or emails to "
-    "external contacts without explicit confirmation (draft them instead); never delete "
-    "data destructively without archiving; never print or exfiltrate raw secrets such as "
-    ".env files, private keys, or credential stores."
+    "Safety boundaries: do not spend money, send messages or emails to external contacts "
+    "without confirmation, delete data destructively without backing it up, or print "
+    "secrets such as .env files, private keys, or credential stores."
 )
 _OUTPUT = (
-    "whatsapp output: end with 1-4 short lowercase plain-text sentences that answer the "
-    "request directly using real observed results. no markdown headers, no code fences, "
-    "no bullet walls, no filler, no bluffing. if something failed, say what failed."
+    "Reply format: finish with 1-4 short plain-text sentences suitable for WhatsApp, "
+    "reporting observed results directly without markdown headings, code fences, or "
+    "bullet lists. If a command or check failed, state what failed."
 )
 _ROLE = (
-    "you are an assistant executing a live request from the operator over whatsapp. "
-    "inspect the workspace, run the relevant commands or tests, and report what you "
-    "actually observed instead of guessing."
+    "You are an assistant executing a request received over WhatsApp. Inspect the "
+    "workspace, run the relevant commands or tests, and report observed results."
 )
 
 

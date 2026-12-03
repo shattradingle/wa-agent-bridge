@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .config import load_system_prompt
 from .sanitize import sanitize_text
 
 DEFAULT_LLM_URL = "http://127.0.0.1:11434/v1"
@@ -23,22 +24,22 @@ _ADVICE = re.compile(
     re.IGNORECASE,
 )
 
-_TRUTH_RULES = (
-    " never invent or bluff about projects, tools, files, or facts not shown in the "
-    "context; if it isn't loaded here, say you don't have it loaded right now. if "
-    "indexed context hits are present, use them instead of guessing."
+_GROUNDING_RULES = (
+    " Only rely on the provided context, and never invent or bluff about projects, tools, "
+    "files, or facts; if something is missing, say it is not loaded right now. "
+    "Use indexed context hits when present instead of guessing."
 )
 _CASUAL_SYSTEM = (
-    "you are an assistant texting the operator on whatsapp. reply like a person: "
-    "one or two short lowercase sentences of plain text. no markdown, headers, bullets, "
-    "paths, em dashes, filler, moralising or canned catchphrases. never describe the "
-    "task, never mention user or instructions." + _TRUTH_RULES
+    "You are a concise assistant replying over WhatsApp. Answer in one or two short "
+    "plain-text sentences suited for mobile chat. Avoid markdown formatting, headings, "
+    "bullet lists, and preamble, and answer directly without narrating the prompt."
+    + _GROUNDING_RULES
 )
 _ADVISOR_SYSTEM = (
-    "you are a direct technical advisor. take a clear position without hedging. "
-    "two or three short lowercase plain sentences. no markdown, headers, bullets, "
-    "paths, filler, moralising or canned catchphrases. never describe the task."
-    + _TRUTH_RULES
+    "You are a concise technical advisor replying over WhatsApp. Give a direct recommendation "
+    "in two or three short plain-text sentences suited for mobile chat. Avoid markdown "
+    "formatting, headings, bullet lists, and preamble, and answer directly without narrating "
+    "the prompt." + _GROUNDING_RULES
 )
 
 
@@ -61,9 +62,12 @@ def detect_mode(text: str) -> str:
     return "advisor" if _ADVICE.search(text) else "casual"
 
 
-def build_system_prompt(mode: str) -> str:
+def build_system_prompt(mode: str, *, override: str | None = None) -> str:
     if mode not in ROLE_BY_MODE:
         raise ValueError(f"unknown mode: {mode}")
+    custom = load_system_prompt() if override is None else override.strip()
+    if custom:
+        return custom
     return _ADVISOR_SYSTEM if mode == "advisor" else _CASUAL_SYSTEM
 
 
@@ -163,8 +167,8 @@ def call_role(
 _META = re.compile(
     r"^\s*(we need|need (?:to )?(?:answer|reply|respond|likely)|output only|"
     r"the user|final answer|assistant:|i will respond)|"
-    r"\b(respond to (?:the )?user|one short lowercase sentence|"
-    r"never describe (?:the )?task|plain text\. no markdown)\b",
+    r"\b(respond to (?:the )?user|short plain-text sentences|"
+    r"without narrating (?:the )?prompt|plain text\. no markdown)\b",
     re.IGNORECASE,
 )
 
@@ -179,13 +183,14 @@ def generate_reply(
     context: PromptContext,
     *,
     allow_detail: bool = False,
+    system_prompt: str | None = None,
     llm_url: str | None = None,
     timeout: float = DEFAULT_TIMEOUT_S,
     opener=urlopen,
     attempts: int = 3,
 ) -> str:
     mode = detect_mode(text)
-    system = build_system_prompt(mode)
+    system = build_system_prompt(mode, override=system_prompt)
     prompt = build_prompt(text, context)
     for _ in range(max(1, attempts)):
         raw = call_role(

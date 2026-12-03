@@ -81,7 +81,6 @@ class PendingItem:
     updated: float
     attempts: int = 0
     next_attempt: float | None = None
-    action_cmd: str = ""
 
 
 @dataclass(frozen=True)
@@ -107,15 +106,12 @@ class SuppressedEntry:
 
 def _message(row: sqlite3.Row) -> Message:
     return Message(
-        id=int(row["id"]),
-        role=str(row["role"]),
-        text=str(row["text"]),
-        ts=float(row["ts"]),
-        wa_id=row["wa_id"],
+        int(row["id"]), str(row["role"]), str(row["text"]), float(row["ts"]), row["wa_id"]
     )
 
 
 def _pending(row: sqlite3.Row) -> PendingItem:
+    next_at = row["next_attempt"]
     return PendingItem(
         id=int(row["id"]),
         kind=str(row["kind"]),
@@ -125,31 +121,26 @@ def _pending(row: sqlite3.Row) -> PendingItem:
         created=float(row["created"]),
         updated=float(row["updated"]),
         attempts=int(row["attempts"]),
-        next_attempt=None if row["next_attempt"] is None else float(row["next_attempt"]),
-        action_cmd=str(row["action_cmd"] or "") if "action_cmd" in row.keys() else "",
+        next_attempt=None if next_at is None else float(next_at),
     )
 
 
 def _tool_run(row: sqlite3.Row) -> ToolRun:
     return ToolRun(
-        id=int(row["id"]),
-        user_msg=str(row["user_msg"]),
-        raw_output=str(row["raw_output"]),
-        final_reply=str(row["final_reply"]),
-        exit_code=int(row["exit_code"]),
-        duration_s=float(row["duration_s"]),
-        status=str(row["status"]),
-        created_at=float(row["created_at"]),
+        int(row["id"]),
+        str(row["user_msg"]),
+        str(row["raw_output"]),
+        str(row["final_reply"]),
+        int(row["exit_code"]),
+        float(row["duration_s"]),
+        str(row["status"]),
+        float(row["created_at"]),
     )
 
 
 def _suppressed(row: sqlite3.Row) -> SuppressedEntry:
     return SuppressedEntry(
-        id=int(row["id"]),
-        kind=str(row["kind"]),
-        summary=str(row["summary"]),
-        reason=str(row["reason"]),
-        ts=float(row["ts"]),
+        int(row["id"]), str(row["kind"]), str(row["summary"]), str(row["reason"]), float(row["ts"])
     )
 
 
@@ -169,19 +160,13 @@ class Memory:
             self._migrate()
 
     def _migrate(self) -> None:
-        # Older databases predate retry tracking; add columns in place.
         cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(pending_items)")}
-        if "attempts" not in cols:
-            self._conn.execute(
-                "ALTER TABLE pending_items ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"
-            )
-        if "next_attempt" not in cols:
-            self._conn.execute("ALTER TABLE pending_items ADD COLUMN next_attempt REAL")
-        if "action_cmd" not in cols:
-            # An approved pending item can name the exact command to run.
-            self._conn.execute(
-                "ALTER TABLE pending_items ADD COLUMN action_cmd TEXT NOT NULL DEFAULT ''"
-            )
+        for col, ddl in (
+            ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+            ("next_attempt", "REAL"),
+        ):
+            if col not in cols:
+                self._conn.execute(f"ALTER TABLE pending_items ADD COLUMN {col} {ddl}")
 
     def _rows(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -216,19 +201,17 @@ class Memory:
         status: str,
         *,
         next_attempt: float | None = None,
-        action_cmd: str = "",
     ) -> int:
         now = time.time()
         return self._write(
             "INSERT INTO pending_items "
-            "(kind, summary, detail, status, created, updated, next_attempt, action_cmd) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (kind, summary, detail, status, now, now, next_attempt, action_cmd),
+            "(kind, summary, detail, status, created, updated, next_attempt) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (kind, summary, detail, status, now, now, next_attempt),
         )
 
     def claim_due_batched(self, now: float, cooldown_s: float) -> list[PendingItem]:
-        """Atomically move due batched items to 'sending' so a slow flush cannot
-        pick them up twice while a second tick overlaps."""
+        """Move due batched items to 'sending' atomically to avoid duplicate flushes."""
         cutoff = now - cooldown_s
         with self._lock, self._conn:
             rows = self._conn.execute(
