@@ -63,10 +63,14 @@ wa-agent-bridge test-reply "status check"
 | `WA_BRAIN_LISTEN` | `127.0.0.1:8832` | Brain | Brain HTTP bind address |
 | `WA_BRIDGE_URL` | `http://127.0.0.1:8831` | Brain / CLI | Bridge base URL (`http://bridge:8831` in Docker) |
 | `WA_BRAIN_LLM_URL` | `http://127.0.0.1:11434/v1` | Brain | OpenAI-compatible `/v1` base URL |
-| `WA_BRAIN_LLM_MODEL` | *(default in config)* | Brain | Model name sent to `/chat/completions` |
+| `WA_BRAIN_LLM_API_KEY` | *(unset)* | Brain | Optional Bearer token sent to the LLM endpoint |
+| `WA_BRAIN_LLM_MODEL` | `local-model` | Brain | Default model name sent to `/chat/completions` (set to your server's model ID) |
+| `WA_BRAIN_LLM_FAST_MODEL` | *(same as `LLM_MODEL`)* | Brain | Optional smaller/faster model for short casual replies |
+| `WA_BRAIN_LLM_VERIFY_MODEL` | *(same as `LLM_MODEL`)* | Brain | Optional model used for advisor/verification replies |
 | `WA_BRAIN_SYSTEM_PROMPT` | *(built-in short chat prompt)* | Brain | Inline system prompt override |
 | `WA_BRAIN_SYSTEM_PROMPT_FILE` | *(unset)* | Brain | File path for system prompt override |
 | `WA_BRAIN_AGENT_CMD` | *(unset)* | Brain | Optional command invoked for agent tasks |
+| `WA_BRAIN_AGENT_CWD` | *(current working dir)* | Brain | Working directory for agent subprocesses |
 | `WA_BRAIN_STATE_FILE` | `./STATE.md` | Brain | Optional status markdown appended to prompt context |
 | `WA_BRAIN_CONTEXT_FILE` | `$WA_BRIDGE_DATA_DIR/context.md` | Brain | Optional extra context file |
 | `WA_BRAIN_SEARCH_BIN` | *(unset)* | Brain | Optional search CLI returning JSON hits (`--json <query>`) |

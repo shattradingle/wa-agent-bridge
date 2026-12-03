@@ -19,6 +19,7 @@ wa-agent-bridge = "brain.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["brain*"]
+exclude = ["brain.tests*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
