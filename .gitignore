@@ -9,3 +9,4 @@ data/
 *.db-shm
 qr.png
 qr.txt
+*.egg-info/

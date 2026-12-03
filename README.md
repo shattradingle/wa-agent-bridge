@@ -1,56 +1,29 @@
 # wa-agent-bridge
 
-A self-hosted WhatsApp **Message Yourself** bridge in Go (`whatsmeow`) paired with a gated Python stdlib reply, notification, and headless-agent brain.
+Self-hosted bridge between WhatsApp's "Message Yourself" chat and a local agent/reply server. A small Go daemon (`whatsmeow`) holds the WhatsApp multi-device session and drops every chat except your own self-chat; a stdlib-only Python HTTP server handles routing, OpenAI-compatible chat replies, optional voice-note transcription, gated outbound notifications, and single-lane subprocess tasks.
 
-- **Strict self-chat isolation**: only your own WhatsApp self-chat (`@s.whatsapp.net` or `@lid`) reaches the brain; friends, groups, broadcasts, and echoes are dropped before leaving Go.
-- **Zero-dependency Python brain**: stdlib HTTP server, SQLite WAL persistence, OpenAI-compatible chat completions, optional voice-note transcription, and single-lane process-group agent execution.
-- **Cross-language wire contract**: shared JSON Schema and test fixtures (`protocol/schema.json`, `protocol/fixtures.json`) verified in both `go test` and `pytest`.
+## How it is split
 
-## Architecture
-
-```
-  WhatsApp ("Message Yourself")
-        │               ▲
-        ▼               │ SendText (pre-recorded in sent_ids)
-┌───────────────────────────────┐
-│   Go Bridge (:8831)           │  GET  /health, /qr
-│   whatsmeow + filter + sentids│  POST /send
-└───────┬───────────────▲───────┘
-        │               │
-        │ POST /inbound │ POST /send
-        ▼               │
-┌───────────────────────────────┐
-│   Python Brain (:8832)        │  GET  /health, /pending, /suppressed, /jobs
-│   router ─┬─► LLM (/v1/chat)  │  POST /inbound, /notify
-│           ├─► AgentRunner     │  (process-group isolated, ack on slow jobs)
-│           └─► Gate + Worker   │  (5 allowed notify kinds, cooldown batching)
-└───────────────────────────────┘
-```
-
-See [docs/hard-bugs.md](docs/hard-bugs.md) for deep dives on WhatsApp LID self-chat addressing, `sentids` echo-loop prevention, and process-group cancellation.
+- `bridge/` (Go): owns the WhatsApp session (`wa_session.db`), QR pairing (`GET /qr`), inbound filtering, outbound echo suppression, and `POST /send` on `:8831`.
+- `brain/` (Python 3.11+, stdlib only): owns conversation memory (`chat.db` in SQLite WAL mode), reply routing (`POST /inbound`), allow-listed notifications (`POST /notify`), and the subprocess job runner on `:8832`.
+- `protocol/`: JSON Schema (`schema.json`) and shared wire fixtures (`fixtures.json`) tested by both `bridge/contract_test.go` and `brain/tests/test_contract.py`.
 
 ## Quickstart
 
-### Option 1: Docker Compose
+### Docker Compose
 
 ```bash
-# Optional: point the brain at an OpenAI-compatible endpoint (Ollama, vLLM, etc.)
 export WA_BRAIN_LLM_URL=http://host.docker.internal:11434/v1
 export WA_BRAIN_LLM_MODEL=llama3.2
 
 docker compose up --build -d
-```
-
-Scan the pairing QR code:
-
-```bash
 ./bin/wa-agent-bridge qr
 ./bin/wa-agent-bridge status
 ```
 
-### Option 2: Local (Go + Python 3.11+)
+### Local (Go + Python 3.11+)
 
-Terminal 1 — build and run the Go bridge:
+Start the Go bridge in terminal 1:
 
 ```bash
 cd bridge
@@ -58,49 +31,69 @@ go build -o wa-agent-bridge .
 WA_BRIDGE_DATA_DIR=../data ./wa-agent-bridge
 ```
 
-Terminal 2 — start the Python brain:
+Start the Python brain in terminal 2:
 
 ```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e .
+
 WA_BRIDGE_DATA_DIR=./data \
 WA_BRAIN_LLM_URL=http://127.0.0.1:11434/v1 \
-./bin/wa-agent-bridge serve
+wa-agent-bridge serve
 ```
 
-Terminal 3 — pair & interact:
+Pair WhatsApp and test the loop in terminal 3:
 
 ```bash
-./bin/wa-agent-bridge qr
-./bin/wa-agent-bridge status
-./bin/wa-agent-bridge send "hello from cli"
-./bin/wa-agent-bridge notify --kind money_reply --summary "invoice paid"
-./bin/wa-agent-bridge test-reply "yo whats up"
+wa-agent-bridge qr
+wa-agent-bridge status
+wa-agent-bridge send "hello from cli"
+wa-agent-bridge notify --kind money_reply --summary "invoice paid"
+wa-agent-bridge test-reply "status check"
 ```
 
 ## Configuration
 
-| Variable | Default | Service | Description |
+| Variable | Default | Service | Notes |
 | --- | --- | --- | --- |
-| `WA_BRIDGE_DATA_DIR` | `./data` | Both | Shared runtime dir (`wa_session.db`, `chat.db`, `qr.png`, `tmp/`) |
+| `WA_BRIDGE_DATA_DIR` | `./data` | Both | Runtime state (`wa_session.db`, `chat.db`, `qr.png`, `tmp/`) |
 | `WA_BRIDGE_LISTEN` | `127.0.0.1:8831` | Bridge | Bridge HTTP bind address |
 | `WA_BRAIN_URL` | `http://127.0.0.1:8832` | Bridge / CLI | Brain base URL |
 | `WA_BRAIN_LISTEN` | `127.0.0.1:8832` | Brain | Brain HTTP bind address |
-| `WA_BRIDGE_URL` | `http://127.0.0.1:8831` | Brain / CLI | Bridge base URL (set to `http://bridge:8831` in Docker) |
-| `WA_BRAIN_LLM_URL` | `http://127.0.0.1:11434/v1` | Brain | OpenAI-compatible `/v1` chat completions base URL |
-| `WA_BRAIN_AGENT_CMD` | *(unset)* | Brain | Headless agent command (e.g. `my-agent --flag`) |
-| `WA_BRAIN_STATE_FILE` | `./STATE.md` | Brain | Optional status markdown injected into prompts |
-| `WA_BRAIN_CONTEXT_FILE` | `$WA_BRIDGE_DATA_DIR/context.md` | Brain | Optional extra context file injected into prompts |
-| `WA_BRAIN_SEARCH_BIN` | *(unset)* | Brain | Optional FTS CLI returning JSON hits (`--json <query>`) |
+| `WA_BRIDGE_URL` | `http://127.0.0.1:8831` | Brain / CLI | Bridge base URL (`http://bridge:8831` in Docker) |
+| `WA_BRAIN_LLM_URL` | `http://127.0.0.1:11434/v1` | Brain | OpenAI-compatible `/v1` base URL |
+| `WA_BRAIN_LLM_MODEL` | *(default in config)* | Brain | Model name sent to `/chat/completions` |
+| `WA_BRAIN_SYSTEM_PROMPT` | *(built-in short chat prompt)* | Brain | Inline system prompt override |
+| `WA_BRAIN_SYSTEM_PROMPT_FILE` | *(unset)* | Brain | File path for system prompt override |
+| `WA_BRAIN_AGENT_CMD` | *(unset)* | Brain | Optional command invoked for agent tasks |
+| `WA_BRAIN_STATE_FILE` | `./STATE.md` | Brain | Optional status markdown appended to prompt context |
+| `WA_BRAIN_CONTEXT_FILE` | `$WA_BRIDGE_DATA_DIR/context.md` | Brain | Optional extra context file |
+| `WA_BRAIN_SEARCH_BIN` | *(unset)* | Brain | Optional search CLI returning JSON hits (`--json <query>`) |
 
-Outbound `POST /notify` messages are gated to five allowed kinds: `decision_now`, `money_reply`, `person_reply`, `deadline_24h`, and `stale_check`. Everything else is logged to `suppressed_log` and dropped.
+Outbound `POST /notify` requests are restricted to five allowed kinds: `decision_now`, `money_reply`, `person_reply`, `deadline_24h`, and `stale_check`. Anything else is recorded in `suppressed_log` and dropped instead of waking your phone.
 
-## Contract Verification & Tests
+## Implementation notes
 
-Run the full cross-language verification suite (including `protocol/fixtures.json` contract tests in both Go and Python):
+Three WhatsApp and subprocess edge cases drove the core design:
+
+1. **LID self-chat addressing (`bridge/filter.go`, `bridge/main.go`):** linked WhatsApp devices may deliver self-chat messages addressed to your Linked Identity (`@lid`) rather than your phone JID (`@s.whatsapp.net`), and `OwnLID` is sometimes populated only after the `Connected` event. The bridge normalizes and tracks both `OwnJID` and `OwnLID`, accepting only those two chats while dropping groups, broadcasts, and all other JIDs/LIDs.
+2. **Pre-send echo suppression (`bridge/sender.go`, `bridge/sentids.go`):** outbound replies echo back over the WhatsApp WebSocket as inbound self-chat events, often before `SendMessage` returns. The bridge generates the message ID up front (`GenerateMessageID`) and persists it in SQLite (`sent_ids`, 24-hour TTL) before transmitting so echoes cannot loop even across restarts.
+3. **Process-group cancellation (`brain/agent.py`):** agent tasks spawn in their own session (`start_new_session=True`). Texting `stop` records the cancelled job ID under lock and sends `SIGTERM` (escalating to `SIGKILL` after 2s) to the entire process group via `os.killpg` so child pipelines do not stay orphaned.
+
+## Limitations
+
+- Uses `whatsmeow`, which speaks WhatsApp's unofficial multi-device Web protocol; upstream protocol changes can break pairing or delivery until `whatsmeow` is updated.
+- Strictly single-user self-chat by design. Group chats and DMs from other contacts are intentionally dropped in Go and never forwarded to the brain.
+- Runs one agent subprocess at a time in a single-node SQLite setup; it is not built for multi-tenant or high-concurrency workloads.
+- Voice-note transcription requires an external transcription endpoint or local Whisper binary if enabled.
+
+## Tests
 
 ```bash
-(cd bridge && go vet ./... && go test -v ./...)
-PYTHONPATH=. python3 -m pytest -v
-ruff check brain
+(cd bridge && go vet ./... && go test -race -v ./...)
+ruff check brain && ruff format --check brain
+pytest -v
 ```
 
 ## License

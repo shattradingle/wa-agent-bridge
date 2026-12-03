@@ -28,11 +28,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install lint and test tools
-        run: python -m pip install --upgrade pip pytest ruff
-      - name: Lint brain
-        run: ruff check brain
+      - name: Install package and dev tools
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Lint and format check
+        run: ruff check brain && ruff format --check brain
       - name: Test brain and protocol contract
-        env:
-          PYTHONPATH: .
         run: pytest -v
