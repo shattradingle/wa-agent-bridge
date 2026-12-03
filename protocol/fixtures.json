@@ -1,0 +1,128 @@
+{
+  "inbound": {
+    "valid": [
+      {
+        "name": "text_only",
+        "payload": {
+          "id": "msg-text-1",
+          "text": "yo whats up",
+          "timestamp": 1733240000
+        },
+        "expected": {
+          "id": "msg-text-1",
+          "text": "yo whats up",
+          "quoted": "",
+          "audio_path": "",
+          "timestamp": 1733240000
+        },
+        "brain_response": {
+          "ok": true,
+          "reply": "not much"
+        }
+      },
+      {
+        "name": "quoted_reply",
+        "payload": {
+          "id": "msg-quote-1",
+          "text": "yea",
+          "quoted": "ship the release tonight?",
+          "timestamp": 1733240001
+        },
+        "expected": {
+          "id": "msg-quote-1",
+          "text": "yea",
+          "quoted": "ship the release tonight?",
+          "audio_path": "",
+          "timestamp": 1733240001
+        },
+        "brain_response": {
+          "ok": true,
+          "reply": "got it"
+        }
+      },
+      {
+        "name": "voice_note",
+        "payload": {
+          "id": "msg-voice-1",
+          "audio_path": "in-voice-1.ogg",
+          "timestamp": 1733240002
+        },
+        "expected": {
+          "id": "msg-voice-1",
+          "text": "",
+          "quoted": "",
+          "audio_path": "in-voice-1.ogg",
+          "timestamp": 1733240002
+        },
+        "brain_response": {
+          "ok": true,
+          "reply": "heard you"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "empty_payload",
+        "payload": {},
+        "expected_status": 400
+      },
+      {
+        "name": "whitespace_only",
+        "payload": {
+          "id": "msg-empty-1",
+          "text": "   ",
+          "timestamp": 1733240003
+        },
+        "expected_status": 400
+      }
+    ]
+  },
+  "send": {
+    "valid": [
+      {
+        "name": "text_send",
+        "request": {
+          "text": "build finished"
+        },
+        "response": {
+          "ok": true,
+          "id": "wa-msg-1"
+        },
+        "expected_status": 200
+      }
+    ],
+    "invalid": [
+      {
+        "name": "empty_text",
+        "request": {
+          "text": ""
+        },
+        "response": {
+          "ok": false,
+          "error": "text required"
+        },
+        "expected_status": 400
+      },
+      {
+        "name": "missing_text",
+        "request": {},
+        "response": {
+          "ok": false,
+          "error": "text required"
+        },
+        "expected_status": 400
+      }
+    ],
+    "raw_invalid": [
+      {
+        "name": "malformed_json",
+        "raw": "{bad",
+        "response": {
+          "ok": false,
+          "error": "invalid json"
+        },
+        "expected_status": 400
+      }
+    ]
+  }
+}

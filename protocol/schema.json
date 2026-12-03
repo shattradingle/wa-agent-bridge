@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExotericTar/wa-agent-bridge/protocol/schema.json",
+  "title": "wa-agent-bridge wire protocol",
+  "description": "HTTP/JSON wire contract between the Go WhatsApp bridge and the Python brain.",
+  "$defs": {
+    "inbound_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamp"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "WhatsApp message ID"
+        },
+        "wa_id": {
+          "type": "string",
+          "description": "Legacy alias for id"
+        },
+        "text": {
+          "type": "string",
+          "description": "Plain text body of the self-chat message"
+        },
+        "quoted": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional quoted message text (capped at 300 chars by bridge)"
+        },
+        "audio_path": {
+          "type": "string",
+          "description": "Path to downloaded voice note inside the shared bridge temp directory"
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Unix epoch seconds"
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "required": ["audio_path"],
+          "properties": {
+            "audio_path": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "inbound_response": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "reply": { "type": "string" },
+        "async": { "type": "boolean" },
+        "job_id": { "type": "integer" },
+        "pending_resolved": { "type": ["integer", "null"] },
+        "error": { "type": "string" }
+      }
+    },
+    "send_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Text to send to the paired WhatsApp self-chat"
+        }
+      }
+    },
+    "send_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "id": { "type": "string" },
+        "error": { "type": "string" }
+      }
+    }
+  }
+}
