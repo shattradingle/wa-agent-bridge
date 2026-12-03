@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+      - name: Vet Go bridge
+        working-directory: bridge
+        run: go vet ./...
+      - name: Test Go bridge and protocol contract
+        working-directory: bridge
+        run: go test -v ./...
+
+  python-brain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lint and test tools
+        run: python -m pip install --upgrade pip pytest ruff
+      - name: Lint brain
+        run: ruff check brain
+      - name: Test brain and protocol contract
+        env:
+          PYTHONPATH: .
+        run: pytest -v

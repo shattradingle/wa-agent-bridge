@@ -1,0 +1,37 @@
+services:
+  brain:
+    build:
+      context: .
+      dockerfile: Dockerfile.brain
+    ports:
+      - "127.0.0.1:8832:8832"
+    environment:
+      WA_BRIDGE_DATA_DIR: /app/data
+      WA_BRAIN_LISTEN: 0.0.0.0:8832
+      WA_BRIDGE_URL: http://bridge:8831
+      WA_BRAIN_LLM_URL: ${WA_BRAIN_LLM_URL:-http://host.docker.internal:11434/v1}
+      WA_BRAIN_LLM_MODEL: ${WA_BRAIN_LLM_MODEL:-local-model}
+      WA_BRAIN_LLM_API_KEY: ${WA_BRAIN_LLM_API_KEY:-}
+      WA_BRAIN_AGENT_CMD: ${WA_BRAIN_AGENT_CMD:-}
+      WA_BRAIN_STATE_FILE: ${WA_BRAIN_STATE_FILE:-/app/data/STATE.md}
+      WA_BRAIN_CONTEXT_FILE: ${WA_BRAIN_CONTEXT_FILE:-/app/data/context.md}
+      WA_BRAIN_SEARCH_BIN: ${WA_BRAIN_SEARCH_BIN:-}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile.bridge
+    depends_on:
+      - brain
+    ports:
+      - "127.0.0.1:8831:8831"
+    environment:
+      WA_BRIDGE_DATA_DIR: /app/data
+      WA_BRIDGE_LISTEN: 0.0.0.0:8831
+      WA_BRAIN_URL: http://brain:8832
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
