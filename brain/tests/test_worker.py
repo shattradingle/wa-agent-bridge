@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import pytest
+
 from brain.memory import Memory
 from brain.protocol import BridgeError, BridgeResult
 from brain.worker import Worker, batch_line
@@ -18,6 +20,13 @@ class SwitchSender:
             raise BridgeError("bridge down")
         self.texts.append(text)
         return BridgeResult(f"id-{len(self.texts)}")
+
+
+class _Boom:
+    """Sender that fails the way a socket/disk error does, not via BridgeError."""
+
+    def __call__(self, text: str) -> BridgeResult:
+        raise OSError(f"write failed: {text}")
 
 
 def _memory(tmp_path: Path) -> Memory:
@@ -105,6 +114,42 @@ def test_retry_pauses_after_schedule_exhausted(tmp_path: Path) -> None:
         assert item.id == item_id
         assert item.status == "paused"
         assert any(e.kind == "deadline_24h" for e in memory.list_suppressed())
+    finally:
+        memory.close()
+
+
+def test_crash_mid_flush_is_recovered_on_restart(tmp_path: Path) -> None:
+    # A crash between claiming 'batched' rows and marking them 'sent' leaves the
+    # rows in 'sending', a status no tick ever claims again.
+    db_path = tmp_path / "chat.db"
+    memory = _memory(tmp_path)
+    base = time.time()
+    memory.add_pending("decision_now", "pick a uni", "", "batched")
+    memory.claim_due_batched(now=base + 1801, cooldown_s=1800)
+    assert memory.list_pending()[0].status == "sending"
+    memory.close()
+
+    restarted = Memory(db_path)
+    sender = SwitchSender()
+    worker = Worker(restarted, sender, cooldown_s=1800)
+    try:
+        assert worker.recover_stale_sends(now=base + 1900) == 1
+        assert worker.flush_batched(now=base + 1900) is True
+        assert len(sender.texts) == 1 and "pick a uni" in sender.texts[0]
+        assert restarted.list_pending()[0].status == "sent"
+    finally:
+        restarted.close()
+
+
+def test_unexpected_send_error_does_not_strand_items(tmp_path: Path) -> None:
+    memory = _memory(tmp_path)
+    worker = Worker(memory, _Boom(), cooldown_s=1800)
+    base = time.time()
+    try:
+        memory.add_pending("decision_now", "pick a uni", "", "batched")
+        with pytest.raises(OSError):
+            worker.flush_batched(now=base + 1801)
+        assert memory.list_pending()[0].status == "batched"
     finally:
         memory.close()
 

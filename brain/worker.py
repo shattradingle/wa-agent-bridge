@@ -48,16 +48,31 @@ class Worker:
         self.retry_schedule = tuple(retry_schedule)
 
     def run(self, stop: threading.Event) -> None:
+        try:
+            recovered = self.recover_stale_sends(time.time())
+            if recovered:
+                log.warning("recovered %d notification(s) stranded in 'sending'", recovered)
+        except sqlite3.Error as exc:
+            log.exception("stranded send recovery failed: %s", exc)
         while not stop.wait(self.tick_s):
             try:
                 self.tick()
             except (BridgeError, sqlite3.Error, OSError) as exc:
                 log.exception("background flush failed: %s", exc)
 
+    def recover_stale_sends(self, now: float) -> int:
+        """Undo a flush that died before it could mark its rows 'sent'."""
+        return self.memory.recover_stale_sending(now)
+
     def tick(self, now: float | None = None) -> None:
         moment = time.time() if now is None else now
         self.flush_batched(moment)
         self.retry_sends(moment)
+
+    def _revert(self, items: Sequence[PendingItem]) -> None:
+        # A row left in 'sending' would never be re-claimed by a later tick.
+        for item in items:
+            self.memory.update_pending_status(item.id, "batched")
 
     def flush_batched(self, now: float) -> bool:
         items = self.memory.claim_due_batched(now, self.cooldown_s)
@@ -67,9 +82,12 @@ class Worker:
             self.sender(batch_line(items))
         except BridgeError as exc:
             log.warning("batch flush failed: %s", exc)
-            for item in items:
-                self.memory.update_pending_status(item.id, "batched")
+            self._revert(items)
             return False
+        except BaseException:
+            # Includes shutdown/OS failures, which must not lose the queue.
+            self._revert(items)
+            raise
         for item in items:
             self.memory.update_pending_status(item.id, "sent")
         self.memory.set_meta("last_batch_ts", str(now))

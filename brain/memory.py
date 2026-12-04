@@ -227,6 +227,20 @@ class Memory:
                 )
         return items
 
+    def recover_stale_sending(self, now: float) -> int:
+        """Return rows stranded in 'sending' to the queue.
+
+        Only a flush claims 'sending' and only that flush clears it, so a crash
+        between claim and mark hides the row from every later tick forever. At
+        startup such a row can only be a leftover from a dead process.
+        """
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "UPDATE pending_items SET status = 'batched', updated = ? WHERE status = 'sending'",
+                (now,),
+            )
+            return int(cursor.rowcount or 0)
+
     def due_retry_sends(self, now: float) -> list[PendingItem]:
         rows = self._rows(
             "SELECT * FROM pending_items WHERE status = 'retry_send' "
